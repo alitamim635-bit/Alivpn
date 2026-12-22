@@ -45,13 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private const val PREFS_NAME = "alivpn_prefs"
-private const val KEY_MANUAL_CONFIG = "manual_config"
-private const val KEY_PROXY_ENDPOINT = "proxy_endpoint"
-private const val KEY_CONNECTION_MODE = "connection_mode"
-private const val KEY_PENDING_MODE = "pending_mode"
-
-private const val MODE_DIRECT = "DIRECT"
-private const val MODE_PROXY = "PROXY"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,19 +63,19 @@ fun WaterVpnScreen() {
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
     var savedConfig by remember {
-        mutableStateOf(prefs.getString(KEY_MANUAL_CONFIG, "").orEmpty())
+        mutableStateOf(prefs.getString(AliVpnService.EXTRA_MANUAL_CONFIG, "").orEmpty())
     }
     var draftConfig by remember { mutableStateOf(savedConfig) }
     var showConfigDialog by remember { mutableStateOf(false) }
 
     var savedProxy by remember {
-        mutableStateOf(prefs.getString(KEY_PROXY_ENDPOINT, "").orEmpty())
+        mutableStateOf(prefs.getString(AliVpnService.EXTRA_PROXY_ENDPOINT, "").orEmpty())
     }
     var draftProxy by remember { mutableStateOf(savedProxy) }
     var showProxyDialog by remember { mutableStateOf(false) }
 
-    var pendingMode by remember { mutableStateOf(MODE_DIRECT) }
-    var activeMode by remember { mutableStateOf(MODE_DIRECT) }
+    var pendingMode by remember { mutableStateOf(AliVpnService.MODE_DIRECT) }
+    var activeMode by remember { mutableStateOf(AliVpnService.MODE_DIRECT) }
     var isConnected by remember { mutableStateOf(false) }
     var statusText by remember {
         mutableStateOf(
@@ -94,19 +87,17 @@ fun WaterVpnScreen() {
     fun startVpnService(mode: String) {
         val intent = Intent(context, AliVpnService::class.java).apply {
             action = AliVpnService.ACTION_CONNECT
-            putExtra(KEY_MANUAL_CONFIG, savedConfig)
-            putExtra(KEY_PROXY_ENDPOINT, savedProxy)
-            putExtra(KEY_CONNECTION_MODE, mode)
+            putExtra(AliVpnService.EXTRA_MANUAL_CONFIG, savedConfig)
+            putExtra(AliVpnService.EXTRA_PROXY_ENDPOINT, savedProxy)
+            putExtra(AliVpnService.EXTRA_CONNECTION_MODE, mode)
         }
         context.startService(intent)
         activeMode = mode
         isConnected = true
-        statusText = if (mode == MODE_PROXY) {
-            "متصل از طریق پروکسی"
-        } else if (savedConfig.isBlank()) {
-            "متصل — جریان امن فعال است"
-        } else {
-            "متصل با کانفیگ دستی"
+        statusText = when {
+            mode == AliVpnService.MODE_PROXY -> "متصل از طریق پروکسی ($savedProxy)"
+            savedConfig.isNotBlank() -> "متصل با کانفیگ دستی"
+            else -> "متصل — جریان امن فعال است"
         }
     }
 
@@ -135,9 +126,9 @@ fun WaterVpnScreen() {
             stopVpnService()
             return
         }
-        if (mode == MODE_PROXY && savedProxy.isBlank()) {
+        if (mode == AliVpnService.MODE_PROXY && savedProxy.isBlank()) {
             draftProxy = savedProxy
-            pendingMode = MODE_PROXY
+            pendingMode = AliVpnService.MODE_PROXY
             showProxyDialog = true
             return
         }
@@ -190,7 +181,7 @@ fun WaterVpnScreen() {
                     onClick = {
                         val cleaned = draftConfig.trim()
                         savedConfig = cleaned
-                        prefs.edit().putString(KEY_MANUAL_CONFIG, cleaned).apply()
+                        prefs.edit().putString(AliVpnService.EXTRA_MANUAL_CONFIG, cleaned).apply()
                         showConfigDialog = false
                         statusText = if (cleaned.isBlank()) {
                             "کانفیگ دستی پاک شد"
@@ -216,7 +207,7 @@ fun WaterVpnScreen() {
             containerColor = Color(0xFF062230),
             title = {
                 Text(
-                    text = "تنظیم پروکسی",
+                    text = "تنظیم پروکسی دستی",
                     color = Color(0xFFE0FBFC),
                     fontWeight = FontWeight.Bold
                 )
@@ -227,7 +218,7 @@ fun WaterVpnScreen() {
                     onValueChange = { draftProxy = it },
                     placeholder = {
                         Text(
-                            text = "مثال: 127.0.0.1:10808 یا socks://...",
+                            text = "127.0.0.1:10808 یا socks5://user:pass@ip:port",
                             color = Color(0xFF8ECAE6)
                         )
                     },
@@ -240,15 +231,16 @@ fun WaterVpnScreen() {
                     onClick = {
                         val cleaned = draftProxy.trim()
                         savedProxy = cleaned
-                        prefs.edit().putString(KEY_PROXY_ENDPOINT, cleaned).apply()
+                        prefs.edit().putString(AliVpnService.EXTRA_PROXY_ENDPOINT, cleaned).apply()
                         showProxyDialog = false
                         if (cleaned.isNotBlank()) {
                             statusText = "پروکسی ذخیره شد"
+                            pendingMode = AliVpnService.MODE_PROXY
                             val prepareIntent = VpnService.prepare(context)
                             if (prepareIntent != null) {
                                 vpnPermissionLauncher.launch(prepareIntent)
                             } else {
-                                startVpnService(MODE_PROXY)
+                                startVpnService(AliVpnService.MODE_PROXY)
                             }
                         } else {
                             statusText = "آدرس پروکسی خالی است"
@@ -325,10 +317,10 @@ fun WaterVpnScreen() {
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 Button(
-                    onClick = { requestConnect(MODE_DIRECT) },
+                    onClick = { requestConnect(AliVpnService.MODE_DIRECT) },
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isConnected && activeMode == MODE_DIRECT) {
+                        containerColor = if (isConnected && activeMode == AliVpnService.MODE_DIRECT) {
                             Color(0xFFD64550)
                         } else {
                             Color(0xFF00B4D8)
@@ -340,7 +332,7 @@ fun WaterVpnScreen() {
                         .height(54.dp)
                 ) {
                     Text(
-                        text = if (isConnected && activeMode == MODE_DIRECT) {
+                        text = if (isConnected && activeMode == AliVpnService.MODE_DIRECT) {
                             "قطع اتصال"
                         } else {
                             "اتصال VPN"
@@ -350,10 +342,10 @@ fun WaterVpnScreen() {
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
-                    onClick = { requestConnect(MODE_PROXY) },
+                    onClick = { requestConnect(AliVpnService.MODE_PROXY) },
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isConnected && activeMode == MODE_PROXY) {
+                        containerColor = if (isConnected && activeMode == AliVpnService.MODE_PROXY) {
                             Color(0xFFD64550)
                         } else {
                             Color(0xFF177E89)
@@ -365,7 +357,7 @@ fun WaterVpnScreen() {
                         .height(52.dp)
                 ) {
                     Text(
-                        text = if (isConnected && activeMode == MODE_PROXY) {
+                        text = if (isConnected && activeMode == AliVpnService.MODE_PROXY) {
                             "قطع اتصال پروکسی"
                         } else {
                             "اتصال از طریق پروکسی"
@@ -376,13 +368,30 @@ fun WaterVpnScreen() {
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = {
+                        draftProxy = savedProxy
+                        showProxyDialog = true
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "ویرایش پروکسی دستی",
+                        color = Color(0xFF90E0EF),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
                         draftConfig = savedConfig
                         showConfigDialog = true
                     },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
                     Text(
                         text = "افزودن کانفیگ دستی",
